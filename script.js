@@ -3,6 +3,7 @@ const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwb8hAJSALopx7j
 
 const P = ['S 8"', 'M 10"', 'L 14"', 'XL 17"'];
 const EXTRA_TOPPING_PRICES = [100, 150, 250, 350];
+const MAX_ITEM_QTY = 50;
 
 const FALLBACK_IMG = "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=700&q=80";
 
@@ -249,15 +250,28 @@ function getCardConfig(card) {
     return { base, extra, unitPrice, size, label, key };
 }
 
+function removeItemFromCart(key, card = null) {
+    if (cart[key]) {
+        delete cart[key];
+    }
+    if (card) {
+        card.dataset.qty = 1;
+    }
+    renderCart();
+}
+
 function syncCardUI(card) {
     const cfg = getCardConfig(card);
     const inCartQty = (cart[cfg.key] && cart[cfg.key].q) || 0;
-    const displayQty = inCartQty > 0 ? inCartQty : Math.max(1, +card.dataset.qty || 1);
+    const displayQty = inCartQty > 0
+        ? Math.min(inCartQty, MAX_ITEM_QTY)
+        : Math.min(MAX_ITEM_QTY, Math.max(1, +card.dataset.qty || 1));
 
     card.dataset.qty = displayQty;
     const qtyValEl = card.querySelector(".card-qty-val");
     const priceEl = card.querySelector(".price");
     const addBtn = card.querySelector(".add");
+    const removeBtn = card.querySelector(".card-remove-btn");
 
     if (qtyValEl) qtyValEl.textContent = displayQty;
     if (priceEl) priceEl.textContent = fmt(cfg.unitPrice * displayQty);
@@ -265,9 +279,11 @@ function syncCardUI(card) {
     if (inCartQty > 0) {
         addBtn.classList.add("in-cart");
         addBtn.textContent = `✓ In Cart (${inCartQty})`;
+        if (removeBtn) removeBtn.style.display = "inline-flex";
     } else {
         addBtn.classList.remove("in-cart");
         addBtn.textContent = "+ Add to Cart";
+        if (removeBtn) removeBtn.style.display = "none";
     }
 }
 
@@ -340,7 +356,10 @@ function renderMenu() {
 
             <div class="card-foot">
               <span class="price">${fmt(basePrice)}</span>
-              <button type="button" class="add" data-base="${basePrice}" data-z="${defaultSize}">+ Add to Cart</button>
+              <div class="card-action-group">
+                <button type="button" class="card-remove-btn" style="display:none;" aria-label="Remove item from cart">Remove</button>
+                <button type="button" class="add" data-base="${basePrice}" data-z="${defaultSize}">+ Add to Cart</button>
+              </div>
             </div>
           </div>
         </article>
@@ -366,6 +385,7 @@ $("#menu").addEventListener("click", e => {
     const chip = e.target.closest(".chip");
     const cb = e.target.closest(".extra-cb");
     const qtyBtn = e.target.closest(".card-qty-btn");
+    const removeBtn = e.target.closest(".card-remove-btn");
     const addBtn = e.target.closest(".add");
     const card = e.target.closest(".food-card");
     if (!card) return;
@@ -398,32 +418,40 @@ $("#menu").addEventListener("click", e => {
         if (existing && existing.q > 0) {
             const nextCartQty = existing.q + delta;
             if (nextCartQty <= 0) {
-                delete cart[cfg.key];
-                card.dataset.qty = 1;
+                removeItemFromCart(cfg.key, card);
             } else {
-                existing.q = nextCartQty;
-                card.dataset.qty = nextCartQty;
+                existing.q = Math.min(MAX_ITEM_QTY, nextCartQty);
+                card.dataset.qty = existing.q;
+                renderCart();
             }
-            renderCart();
         } else {
-            const nextDraftQty = Math.max(1, (+card.dataset.qty || 1) + delta);
+            const nextDraftQty = Math.min(MAX_ITEM_QTY, Math.max(1, (+card.dataset.qty || 1) + delta));
             card.dataset.qty = nextDraftQty;
             syncCardUI(card);
         }
     }
 
+    if (removeBtn) {
+        const cfg = getCardConfig(card);
+        removeItemFromCart(cfg.key, card);
+    }
+
     if (addBtn) {
         const cfg = getCardConfig(card);
-        const addQty = Math.max(1, +card.dataset.qty || 1);
-        cart[cfg.key] = cart[cfg.key] || { nm: cfg.label, p: cfg.unitPrice, q: 0 };
-        cart[cfg.key].q += addQty;
-        card.dataset.qty = cart[cfg.key].q;
-        renderCart();
+        const addQty = Math.min(MAX_ITEM_QTY, Math.max(1, +card.dataset.qty || 1));
+        if (cart[cfg.key] && cart[cfg.key].q > 0) {
+            // Agar item pehle se cart mein hai aur dobara click kiya jaye to remove/toggle karein
+            removeItemFromCart(cfg.key, card);
+        } else {
+            cart[cfg.key] = { nm: cfg.label, p: cfg.unitPrice, q: addQty };
+            card.dataset.qty = cart[cfg.key].q;
+            renderCart();
+        }
     }
 });
 
 function renderCart() {
-    const entries = Object.entries(cart).filter(([, x]) => x.q > 0);
+    const entries = Object.entries(cart).filter(([, x]) => x && x.q > 0);
     const count = entries.reduce((s, [, x]) => s + x.q, 0);
     const total = entries.reduce((s, [, x]) => s + x.q * x.p, 0);
 
@@ -624,9 +652,11 @@ directBtn.onclick = () => {
 $("#lines").addEventListener("click", e => {
     const btn = e.target.closest("button");
     if (!btn || !cart[btn.dataset.k]) return;
-    cart[btn.dataset.k].q += +btn.dataset.d;
-    if (cart[btn.dataset.k].q <= 0) {
+    const nextQ = cart[btn.dataset.k].q + (+btn.dataset.d);
+    if (nextQ <= 0) {
         delete cart[btn.dataset.k];
+    } else {
+        cart[btn.dataset.k].q = Math.min(MAX_ITEM_QTY, nextQ);
     }
     renderCart();
 });
