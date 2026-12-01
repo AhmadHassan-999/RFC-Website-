@@ -1,4 +1,6 @@
-const WA = "923064520217"; // Ahmad's test number (switch to 923232121900 after demo)
+// Paste your deployed Google Apps Script Web App URL below:
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwb8hAJSALopx7jNkzXboqpFEtw2ucdsC8GX-HLHvIHwRMy0wYXtUO0sG9svgb-DonK/exec";
+
 const P = ['S 8"', 'M 10"', 'L 14"', 'XL 17"'];
 const EXTRA_TOPPING_PRICES = [100, 150, 250, 350];
 
@@ -220,7 +222,6 @@ let searchTerm = "";
 let receiptActive = false;
 
 const directBtn = $("#send");
-const waBtn = $("#sendWa");
 const orderFormWrap = $("#orderFormWrap");
 const receiptBox = $("#receiptBox");
 
@@ -518,11 +519,9 @@ function validateOrder() {
     return { items, nm, ph, ad, note, total };
 }
 
-function saveOrderLocally(orderData, channel) {
-    const orderId = "RFC-" + Math.floor(100000 + Math.random() * 900000);
+function saveOrderLocally(orderData, orderId) {
     const record = {
         id: orderId,
-        channel,
         time: new Date().toLocaleString(),
         customer: orderData.nm,
         phone: orderData.ph,
@@ -535,10 +534,39 @@ function saveOrderLocally(orderData, channel) {
     const saved = JSON.parse(localStorage.getItem("rfc_orders") || "[]");
     saved.unshift(record);
     localStorage.setItem("rfc_orders", JSON.stringify(saved));
-    return orderId;
 }
 
-function renderReceipt(orderData, orderId, viaWhatsApp) {
+function sendOrderInBackground(orderData, orderId) {
+    if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.includes("PASTE_YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE")) {
+        return;
+    }
+
+    const itemsText = orderData.items
+        .map(x => `${x.q}x ${x.nm} (${fmt(x.q * x.p)})`)
+        .join(", ");
+
+    const payload = {
+        orderId,
+        name: orderData.nm,
+        phone: orderData.ph,
+        address: orderData.ad,
+        itemsText,
+        total: orderData.total,
+        note: orderData.note || "None"
+    };
+
+    try {
+        fetch(APPS_SCRIPT_URL, {
+            method: "POST",
+            mode: "no-cors",
+            keepalive: true,
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payload)
+        }).catch(() => {});
+    } catch (_) {}
+}
+
+function renderWaitingConfirmation(orderData, orderId) {
     receiptActive = true;
     cart = {};
     $("#nm").value = "";
@@ -553,9 +581,12 @@ function renderReceipt(orderData, orderId, viaWhatsApp) {
 
     receiptBox.innerHTML = `
     <div class="receipt-card">
-      <div class="receipt-badge">${viaWhatsApp ? "📲 SENT TO WHATSAPP" : "✓ ORDER CONFIRMED"}</div>
-      <h3>Thank You, ${orderData.nm}!</h3>
-      <p class="receipt-sub">Order ID: <strong>${orderId}</strong> • Cash on Delivery</p>
+      <div class="receipt-badge">⏳ SENT TO RIZWAN FOOD CAFE</div>
+      <h3>Order Received — Waiting for Confirmation</h3>
+      <p class="receipt-sub">
+        Your order has been sent to <strong>Rizwan Food Cafe</strong>. Please wait for our confirmation SMS/WhatsApp message — once you confirm your order, we will start preparing and dispatching it.
+      </p>
+      <p class="receipt-sub">Order ID: <strong>${orderId}</strong> • Customer: <strong>${orderData.nm}</strong> • Cash on Delivery</p>
       <div class="receipt-items">
         ${orderData.items.map(x => `
           <div class="receipt-row">
@@ -583,33 +614,11 @@ function renderReceipt(orderData, orderId, viaWhatsApp) {
 directBtn.onclick = () => {
     const data = validateOrder();
     if (!data) return;
-    const orderId = saveOrderLocally(data, "Direct Website");
-    renderReceipt(data, orderId, false);
-};
 
-waBtn.onclick = () => {
-    const data = validateOrder();
-    if (!data) return;
-    const orderId = saveOrderLocally(data, "WhatsApp");
-
-    const msg = [
-        `*NEW ORDER (${orderId}) - RIZWAN FOOD CAFE*`,
-        "--------------------------------",
-        `*Customer:* ${data.nm}`,
-        `*Phone:* ${data.ph}`,
-        `*Address:* ${data.ad}`,
-        "",
-        "*Items:*",
-        ...data.items.map(x => `• ${x.q}x ${x.nm} = ${fmt(x.q * x.p)}`),
-        "",
-        `*Delivery:* FREE (Minchinabad)`,
-        `*Total Bill:* ${fmt(data.total)}`,
-        `*Payment:* Cash on Delivery`
-    ];
-    if (data.note) msg.push(`*Note:* ${data.note}`);
-
-    window.open("https://wa.me/" + WA + "?text=" + encodeURIComponent(msg.join("\n")), "_blank");
-    renderReceipt(data, orderId, true);
+    const orderId = "RFC-" + Math.floor(100000 + Math.random() * 900000);
+    saveOrderLocally(data, orderId);
+    sendOrderInBackground(data, orderId);
+    renderWaitingConfirmation(data, orderId);
 };
 
 $("#lines").addEventListener("click", e => {
