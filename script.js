@@ -271,19 +271,16 @@ function syncCardUI(card) {
     const qtyValEl = card.querySelector(".card-qty-val");
     const priceEl = card.querySelector(".price");
     const addBtn = card.querySelector(".add");
-    const removeBtn = card.querySelector(".card-remove-btn");
 
     if (qtyValEl) qtyValEl.textContent = displayQty;
     if (priceEl) priceEl.textContent = fmt(cfg.unitPrice * displayQty);
 
     if (inCartQty > 0) {
         addBtn.classList.add("in-cart");
-        addBtn.textContent = `✓ In Cart (${inCartQty})`;
-        if (removeBtn) removeBtn.style.display = "inline-flex";
+        addBtn.textContent = `Remove From Cart (${inCartQty})`;
     } else {
         addBtn.classList.remove("in-cart");
         addBtn.textContent = "+ Add to Cart";
-        if (removeBtn) removeBtn.style.display = "none";
     }
 }
 
@@ -356,10 +353,7 @@ function renderMenu() {
 
             <div class="card-foot">
               <span class="price">${fmt(basePrice)}</span>
-              <div class="card-action-group">
-                <button type="button" class="card-remove-btn" style="display:none;" aria-label="Remove item from cart">Remove</button>
-                <button type="button" class="add" data-base="${basePrice}" data-z="${defaultSize}">+ Add to Cart</button>
-              </div>
+              <button type="button" class="add" data-base="${basePrice}" data-z="${defaultSize}">+ Add to Cart</button>
             </div>
           </div>
         </article>
@@ -385,7 +379,6 @@ $("#menu").addEventListener("click", e => {
     const chip = e.target.closest(".chip");
     const cb = e.target.closest(".extra-cb");
     const qtyBtn = e.target.closest(".card-qty-btn");
-    const removeBtn = e.target.closest(".card-remove-btn");
     const addBtn = e.target.closest(".add");
     const card = e.target.closest(".food-card");
     if (!card) return;
@@ -431,18 +424,13 @@ $("#menu").addEventListener("click", e => {
         }
     }
 
-    if (removeBtn) {
-        const cfg = getCardConfig(card);
-        removeItemFromCart(cfg.key, card);
-    }
-
     if (addBtn) {
         const cfg = getCardConfig(card);
-        const addQty = Math.min(MAX_ITEM_QTY, Math.max(1, +card.dataset.qty || 1));
         if (cart[cfg.key] && cart[cfg.key].q > 0) {
-            // Agar item pehle se cart mein hai aur dobara click kiya jaye to remove/toggle karein
+            // Single toggle button: cart mein hai to click karne par remove karein
             removeItemFromCart(cfg.key, card);
         } else {
+            const addQty = Math.min(MAX_ITEM_QTY, Math.max(1, +card.dataset.qty || 1));
             cart[cfg.key] = { nm: cfg.label, p: cfg.unitPrice, q: addQty };
             card.dataset.qty = cart[cfg.key].q;
             renderCart();
